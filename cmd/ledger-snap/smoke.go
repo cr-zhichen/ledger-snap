@@ -15,12 +15,12 @@ import (
 	"ledger-snap/internal/qianji"
 )
 
-func newQianji(cfg *config.Config) *qianji.Client {
-	q := cfg.Qianji
+func newQianji() *qianji.Client {
 	return qianji.New(qianji.Options{
-		BaseURL: q.BaseURL, Timeout: q.Timeout.Duration,
-		VersionCode: q.VersionCode, VersionName: q.VersionName, Market: q.Market,
-		OSVersion: q.OSVersion, DeviceBrand: q.DeviceBrand, DeviceName: q.DeviceName,
+		BaseURL: "https://api.qianjiapp.com", Timeout: 20 * time.Second,
+		// 签名用到 VersionCode，必须和 VersionName 对应；改动前先跑 qianji-smoke
+		VersionCode: 1207, VersionName: "4.5.1b3", Market: "beta",
+		OSVersion: "36", DeviceBrand: "LedgerSnap", DeviceName: "LedgerSnap",
 	})
 }
 
@@ -34,14 +34,9 @@ func randomDevice() string {
 // create/update/delete cycle.
 func runQianjiSmoke(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("qianji-smoke", flag.ExitOnError)
-	cfgPath := fs.String("config", "config.toml", "配置文件")
 	dump := fs.String("dump", "", "把目录原始 JSON 写到这个目录")
 	write := fs.Bool("write", true, "新增、修改并删除一笔测试账单")
 	_ = fs.Parse(args)
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
-		return err
-	}
 	account, err := config.Secret("QIANJI_TEST_ACCOUNT")
 	if err != nil {
 		return err
@@ -50,7 +45,7 @@ func runQianjiSmoke(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	c := newQianji(cfg)
+	c := newQianji()
 	start := time.Now()
 	s, err := c.Login(ctx, account, digest, randomDevice())
 	if err != nil {

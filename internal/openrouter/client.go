@@ -8,9 +8,54 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// HTTPError is a non-2xx response from a model provider.
+type HTTPError struct {
+	Provider   string
+	Path       string
+	StatusCode int
+	Body       string
+	RetryAfter time.Duration
+}
+
+func (e *HTTPError) Error() string {
+	if e.Path != "" {
+		return fmt.Sprintf("%s %s HTTP %d: %s", e.Provider, e.Path, e.StatusCode, e.Body)
+	}
+	return fmt.Sprintf("%s HTTP %d: %s", e.Provider, e.StatusCode, e.Body)
+}
+
+func (e *HTTPError) Retryable() bool {
+	return e.StatusCode == http.StatusRequestTimeout || e.StatusCode == http.StatusTooManyRequests || e.StatusCode >= 500
+}
+
+func (e *HTTPError) RetryDelay() time.Duration {
+	return e.RetryAfter
+}
+
+// ParseRetryAfter parses an HTTP Retry-After header (seconds or HTTP-date).
+func ParseRetryAfter(header string, now time.Time) time.Duration {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(header); err == nil {
+		if secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
+		return 0
+	}
+	if t, err := http.ParseTime(header); err == nil {
+		if d := t.Sub(now); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
 
 type Client struct {
 	baseURL string
@@ -47,7 +92,13 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 		return err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("OpenRouter %s HTTP %d: %s", path, resp.StatusCode, snippet(raw))
+		return &HTTPError{
+			Provider:   "OpenRouter",
+			Path:       path,
+			StatusCode: resp.StatusCode,
+			Body:       snippet(raw),
+			RetryAfter: ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+		}
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("OpenRouter %s 响应无法解析: %w: %s", path, err, snippet(raw))

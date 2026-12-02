@@ -34,7 +34,7 @@ func configForTest() *config.Config {
 	c := &config.Config{}
 	c.Recognize.Timezone = "Asia/Shanghai"
 	c.Recognize.StaleScreenshot.Duration = 24 * time.Hour
-	c.Extraction = config.Extraction{Model: "vision", MaxTokens: 8000, ImageMaxSide: 1568, JPEGQuality: 85}
+	c.Extraction = config.Extraction{Model: "vision"}
 	c.Decision.Model = "jev"
 	c.Decision.Thresholds = config.Thresholds{Category: .4, Asset: .4}
 	return c
@@ -207,13 +207,19 @@ func TestTransactionTimes(t *testing.T) {
 
 func TestMissingListIsRetriedOnce(t *testing.T) {
 	calls := 0
-	r := &Recognizer{Config: configForTest(), Router: chatFunc(func(_ context.Context, _ openrouter.ChatRequest, out any) (*openrouter.ChatResponse, error) {
-		calls++
-		if calls == 1 {
-			return &openrouter.ChatResponse{}, decodeInto(Extraction{}, out)
-		}
-		return &openrouter.ChatResponse{}, decodeInto(Extraction{Transactions: []Fact{}, Reason: "不是交易"}, out)
-	})}
+	cfg := configForTest()
+	cfg.Recognize.Retries = 2
+	r := &Recognizer{
+		Config: cfg,
+		sleep:  func(context.Context, time.Duration) error { return nil },
+		Router: chatFunc(func(_ context.Context, _ openrouter.ChatRequest, out any) (*openrouter.ChatResponse, error) {
+			calls++
+			if calls == 1 {
+				return &openrouter.ChatResponse{}, decodeInto(Extraction{}, out)
+			}
+			return &openrouter.ChatResponse{}, decodeInto(Extraction{Transactions: []Fact{}, Reason: "不是交易"}, out)
+		}),
+	}
 	ds, trace, err := r.Recognize(context.Background(), Input{Image: testImage(), UploadTime: nowForTest()})
 	if err != nil || len(ds) != 0 || calls != 2 || trace.Extraction.Reason != "不是交易" {
 		t.Fatalf("calls=%d drafts=%v err=%v", calls, ds, err)

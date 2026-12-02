@@ -14,8 +14,8 @@ import (
 // decision.thresholds.category is LEDGER_SNAP_DECISION_THRESHOLDS_CATEGORY.
 const EnvPrefix = "LEDGER_SNAP_"
 
-// deployVars share the prefix but belong to compose.yaml, not the program.
-var deployVars = []string{"LEDGER_SNAP_IMAGE", "LEDGER_SNAP_PORT", "LEDGER_SNAP_UID", "LEDGER_SNAP_GID"}
+// externalVars share the prefix but are not keys in config.toml.
+var externalVars = []string{EnvInviteCodes, "LEDGER_SNAP_IMAGE", "LEDGER_SNAP_PORT", "LEDGER_SNAP_UID", "LEDGER_SNAP_GID"}
 
 var durationType = reflect.TypeFor[Duration]()
 
@@ -66,7 +66,7 @@ func walk(v reflect.Value, prefix string, fn func(key string, f reflect.Value)) 
 // the file, so a misspelt override is not silently ignored.
 func (c *Config) applyEnv() error {
 	known := map[string]bool{}
-	for _, name := range deployVars {
+	for _, name := range externalVars {
 		known[name] = true
 	}
 	var errs []string
@@ -79,10 +79,6 @@ func (c *Config) applyEnv() error {
 			} else {
 				c.EnvOverrides = append(c.EnvOverrides, key)
 			}
-		}
-		// Secrets and invite codes may live in prefixed variables too.
-		if strings.HasSuffix(key, "_env") {
-			known[f.String()] = true
 		}
 	})
 	for _, kv := range os.Environ() {

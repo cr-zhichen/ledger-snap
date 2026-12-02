@@ -1,6 +1,6 @@
 // Package config loads config.toml, which environment variables can override
-// key by key (see EnvPrefix). Secrets never live in the file: each secret
-// field names the environment variable that holds it.
+// key by key (see EnvPrefix). Secrets never live in the file and are read from
+// fixed environment variables.
 package config
 
 import (
@@ -10,6 +10,12 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
+)
+
+const (
+	EnvInviteCodes = "LEDGER_SNAP_INVITE_CODES"
+	EnvOpenRouter  = "OPENROUTER_API_KEY"
+	EnvTypeSafe    = "TYPESAFE_AI_API_KEY"
 )
 
 type Duration struct{ time.Duration }
@@ -25,12 +31,11 @@ func (d *Duration) UnmarshalText(text []byte) error {
 
 type Config struct {
 	Server     Server     `toml:"server"`
-	Qianji     Qianji     `toml:"qianji"`
-	Extraction Extraction `toml:"extraction"`
-	OpenRouter OpenRouter `toml:"openrouter"`
-	Decision   Decision   `toml:"decision"`
-	TypeSafe   TypeSafe   `toml:"typesafe"`
 	Recognize  Recognize  `toml:"recognize"`
+	Extraction Extraction `toml:"extraction"`
+	Decision   Decision   `toml:"decision"`
+	OpenRouter Endpoint   `toml:"openrouter"`
+	TypeSafe   Endpoint   `toml:"typesafe"`
 
 	// EnvOverrides lists the keys set from environment variables.
 	EnvOverrides []string `toml:"-"`
@@ -39,57 +44,63 @@ type Config struct {
 type Server struct {
 	Listen             string `toml:"listen"`
 	DataDir            string `toml:"data_dir"`
-	InviteCodesEnv     string `toml:"invite_codes_env"`
-	MaxUploadMB        int64  `toml:"max_upload_mb"`
 	ImageRetentionDays int    `toml:"image_retention_days"`
 }
 
-type Qianji struct {
-	BaseURL     string   `toml:"base_url"`
-	Timeout     Duration `toml:"timeout"`
-	VersionCode int      `toml:"version_code"`
-	VersionName string   `toml:"version_name"`
-	Market      string   `toml:"market"`
-	OSVersion   string   `toml:"os_version"`
-	DeviceBrand string   `toml:"device_brand"`
-	DeviceName  string   `toml:"device_name"`
-	CatalogTTL  Duration `toml:"catalog_ttl"`
-	// SyncWait is how long an edit of a written bill waits for the bill sync
-	// before giving up.
-	SyncWait Duration `toml:"sync_wait"`
+type Recognize struct {
+	Timezone string `toml:"timezone"`
+	// ConfirmUncertain holds back drafts with low-confidence fields until the
+	// user confirms them.
+	ConfirmUncertain bool     `toml:"confirm_uncertain"`
+	DedupWindow      Duration `toml:"dedup_window"`
+	StaleScreenshot  Duration `toml:"stale_screenshot"`
+	// Retries is the maximum number of retry attempts after a failed model call.
+	Retries int `toml:"retries"`
+}
+
+type ExtractionModel struct {
+	Model           string `toml:"model"`
+	Route           string `toml:"route"`
+	SchemaInPrompt  bool   `toml:"schema_in_prompt"`
+	ReasoningEffort string `toml:"reasoning_effort"`
+}
+
+type ExtractionFallback struct {
+	Enabled         bool   `toml:"enabled"`
+	Model           string `toml:"model"`
+	Route           string `toml:"route"`
+	SchemaInPrompt  bool   `toml:"schema_in_prompt"`
+	ReasoningEffort string `toml:"reasoning_effort"`
+}
+
+func (f ExtractionFallback) Spec() ExtractionModel {
+	return ExtractionModel{
+		Model:           f.Model,
+		Route:           f.Route,
+		SchemaInPrompt:  f.SchemaInPrompt,
+		ReasoningEffort: f.ReasoningEffort,
+	}
 }
 
 type Extraction struct {
-	Model           string `toml:"model"`
-	Provider        string `toml:"provider"`
-	SchemaInPrompt  bool   `toml:"schema_in_prompt"`
-	ReasoningEffort string `toml:"reasoning_effort"`
-	// Temperature is the sampling temperature; 0 makes the same screenshot
-	// give the same facts as far as the provider allows.
-	Temperature  float64 `toml:"temperature"`
-	MaxTokens    int     `toml:"max_tokens"`
-	ImageMaxSide int     `toml:"image_max_side"`
-	ImageMinSide int     `toml:"image_min_side"`
-	JPEGQuality  int     `toml:"jpeg_quality"`
+	Model           string             `toml:"model"`
+	Route           string             `toml:"route"`
+	SchemaInPrompt  bool               `toml:"schema_in_prompt"`
+	ReasoningEffort string             `toml:"reasoning_effort"`
+	Fallback        ExtractionFallback `toml:"fallback"`
 }
 
-type OpenRouter struct {
-	BaseURL   string   `toml:"base_url"`
-	APIKeyEnv string   `toml:"api_key_env"`
-	Timeout   Duration `toml:"timeout"`
-	AppName   string   `toml:"app_name"`
-}
-
-type TypeSafe struct {
-	BaseURL   string   `toml:"base_url"`
-	APIKeyEnv string   `toml:"api_key_env"`
-	Timeout   Duration `toml:"timeout"`
-	// InputPricePerMTok is only used to estimate cost in traces.
-	InputPricePerMTok float64 `toml:"input_price_per_mtok"`
+func (e Extraction) Primary() ExtractionModel {
+	return ExtractionModel{
+		Model:           e.Model,
+		Route:           e.Route,
+		SchemaInPrompt:  e.SchemaInPrompt,
+		ReasoningEffort: e.ReasoningEffort,
+	}
 }
 
 type Decision struct {
-	Provider   string     `toml:"provider"`
+	Backend    string     `toml:"backend"`
 	Model      string     `toml:"model"`
 	Thresholds Thresholds `toml:"thresholds"`
 }
@@ -99,13 +110,9 @@ type Thresholds struct {
 	Asset    float64 `toml:"asset"`
 }
 
-type Recognize struct {
-	Timezone        string   `toml:"timezone"`
-	DedupWindow     Duration `toml:"dedup_window"`
-	StaleScreenshot Duration `toml:"stale_screenshot"`
-	// ConfirmUncertain holds back drafts with low-confidence fields until the
-	// user confirms them.
-	ConfirmUncertain bool `toml:"confirm_uncertain"`
+type Endpoint struct {
+	BaseURL string   `toml:"base_url"`
+	Timeout Duration `toml:"timeout"`
 }
 
 func Load(path string) (*Config, error) {
@@ -120,26 +127,32 @@ func Load(path string) (*Config, error) {
 	if err := c.applyEnv(); err != nil {
 		return nil, err
 	}
-	if c.Decision.Provider != "openrouter" && c.Decision.Provider != "typesafe" {
-		return nil, fmt.Errorf("decision.provider 只能是 openrouter 或 typesafe")
+	if c.Decision.Backend != "openrouter" && c.Decision.Backend != "typesafe" {
+		return nil, fmt.Errorf("decision.backend 只能是 openrouter 或 typesafe")
 	}
 	if _, err := time.LoadLocation(c.Recognize.Timezone); err != nil {
 		return nil, fmt.Errorf("recognize.timezone 无效: %w", err)
 	}
-	if c.Extraction.Model == "" || c.Extraction.MaxTokens <= 0 || c.Extraction.ImageMaxSide <= 0 || c.Extraction.JPEGQuality < 1 || c.Extraction.JPEGQuality > 100 || c.Extraction.Temperature < 0 || c.Extraction.Temperature > 2 {
-		return nil, fmt.Errorf("请填写有效的 extraction 模型、输出长度和图片设置")
+	if c.Extraction.Model == "" {
+		return nil, fmt.Errorf("请填写 extraction.model")
 	}
-	if c.Qianji.SyncWait.Duration <= 0 {
-		return nil, fmt.Errorf("qianji.sync_wait 必须大于 0")
+	if c.Extraction.Fallback.Enabled && c.Extraction.Fallback.Model == "" {
+		return nil, fmt.Errorf("启用 fallback 时请填写 extraction.fallback.model")
+	}
+	if c.Decision.Model == "" {
+		return nil, fmt.Errorf("请填写 decision.model")
+	}
+	if c.Recognize.Retries < 0 {
+		return nil, fmt.Errorf("recognize.retries 不能为负数")
+	}
+	if c.OpenRouter.Timeout.Duration <= 0 || c.TypeSafe.Timeout.Duration <= 0 {
+		return nil, fmt.Errorf("接口超时时间必须大于 0")
 	}
 	return &c, nil
 }
 
-// Secret reads the environment variable named by a config field.
+// Secret reads a required secret from the named environment variable.
 func Secret(env string) (string, error) {
-	if env == "" {
-		return "", fmt.Errorf("配置里没有指定环境变量名")
-	}
 	v := strings.TrimSpace(os.Getenv(env))
 	if v == "" {
 		return "", fmt.Errorf("环境变量 %s 未设置", env)

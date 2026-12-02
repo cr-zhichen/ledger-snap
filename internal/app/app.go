@@ -38,6 +38,11 @@ func userErr(status int, format string, args ...any) error {
 	return &UserError{Status: status, Message: fmt.Sprintf(format, args...)}
 }
 
+const (
+	catalogTTL      = 6 * time.Hour
+	defaultSyncWait = 5 * time.Second
+)
+
 type Service struct {
 	Config     *config.Config
 	Store      *store.Store
@@ -46,8 +51,9 @@ type Service struct {
 	Invites    []string
 	Log        *slog.Logger // nil means slog.Default()
 
-	locks sync.Map // uid -> *sync.Mutex
-	syncs sync.Map // uid -> *billSync
+	syncWait time.Duration // zero uses defaultSyncWait
+	locks    sync.Map      // uid -> *sync.Mutex
+	syncs    sync.Map      // uid -> *billSync
 }
 
 func (s *Service) log() *slog.Logger {
@@ -187,7 +193,7 @@ func (s *Service) refreshCatalog(ctx context.Context, u *store.User) (qianji.Cat
 }
 
 func (s *Service) catalog(ctx context.Context, u *store.User) (qianji.Catalog, error) {
-	if u.Catalog != "" && time.Since(time.Unix(u.CatalogAt, 0)) < s.Config.Qianji.CatalogTTL.Duration {
+	if u.Catalog != "" && time.Since(time.Unix(u.CatalogAt, 0)) < catalogTTL {
 		var c qianji.Catalog
 		// Catalogs cached before currency support have no prices.
 		if err := json.Unmarshal([]byte(u.Catalog), &c); err == nil && len(c.Prices) > 0 {

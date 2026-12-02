@@ -46,7 +46,7 @@ docker compose pull
 docker compose up -d
 ```
 
-如果挂载了自定义 `config.toml`，请同时换成新版本的配置文件。本次识别流程使用 `extraction` 配置，旧的 `ocr`、`rows`、`fallback` 和 `correction` 配置及对应环境变量需要删除。
+如果挂载了自定义 `config.toml`，请同时换成新版本的配置文件。旧的 `extraction.provider` 已改为 `extraction.route`，`decision.provider` 已改为 `decision.backend`，已移除的配置项及对应环境变量需要删除。
 
 ## 备份
 
