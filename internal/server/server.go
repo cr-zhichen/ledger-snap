@@ -111,10 +111,12 @@ func (s *Server) batch(w http.ResponseWriter, r *http.Request, u *store.User) {
 	writeJSON(w, 200, result)
 }
 
+const maxUploadMB = 10
+
 // readImage takes the screenshot from a multipart "image" field or, as the
 // generated shortcut sends it, from the raw request body.
 func (s *Server) readImage(w http.ResponseWriter, r *http.Request) ([]byte, time.Time, error) {
-	limit := s.App.Config.Server.MaxUploadMB << 20
+	limit := int64(maxUploadMB) << 20
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	var image []byte
 	var err error
@@ -127,7 +129,7 @@ func (s *Server) readImage(w http.ResponseWriter, r *http.Request) ([]byte, time
 	var ue *app.UserError
 	switch {
 	case errors.As(err, &tooLarge):
-		return nil, time.Time{}, &app.UserError{Status: http.StatusRequestEntityTooLarge, Message: fmt.Sprintf("截图超过 %d MB", s.App.Config.Server.MaxUploadMB)}
+		return nil, time.Time{}, &app.UserError{Status: http.StatusRequestEntityTooLarge, Message: fmt.Sprintf("截图超过 %d MB", maxUploadMB)}
 	case errors.As(err, &ue):
 		return nil, time.Time{}, err
 	case err != nil:

@@ -27,14 +27,14 @@ func newService(cfg *config.Config) (*app.Service, error) {
 		return nil, err
 	}
 	var invites []string
-	if raw := os.Getenv(cfg.Server.InviteCodesEnv); raw != "" {
+	if raw := os.Getenv(config.EnvInviteCodes); raw != "" {
 		for _, code := range strings.Split(raw, ",") {
 			if code = strings.TrimSpace(code); code != "" {
 				invites = append(invites, code)
 			}
 		}
 	}
-	return &app.Service{Config: cfg, Store: db, Qianji: newQianji(cfg), Recognizer: rec, Invites: invites}, nil
+	return &app.Service{Config: cfg, Store: db, Qianji: newQianji(), Recognizer: rec, Invites: invites}, nil
 }
 
 func runServe(ctx context.Context, args []string) error {
@@ -63,8 +63,9 @@ func runServe(ctx context.Context, args []string) error {
 	defer svc.Store.Close()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	svc.Log = log
+	svc.Recognizer.Log = log
 	if len(svc.Invites) == 0 {
-		log.Warn("没有配置邀请码，任何人都无法登录", "env", cfg.Server.InviteCodesEnv)
+		log.Warn("没有配置邀请码，任何人都无法登录", "env", config.EnvInviteCodes)
 	}
 	go func() {
 		for {
@@ -92,7 +93,11 @@ func runServe(ctx context.Context, args []string) error {
 	if len(cfg.EnvOverrides) > 0 {
 		log.Info("环境变量覆盖了配置", "keys", strings.Join(cfg.EnvOverrides, ","))
 	}
-	log.Info("服务已启动", "version", version, "listen", cfg.Server.Listen, "extraction", cfg.Extraction.Model, "decision", cfg.Decision.Model)
+	fallback := ""
+	if cfg.Extraction.Fallback.Enabled {
+		fallback = cfg.Extraction.Fallback.Model
+	}
+	log.Info("服务已启动", "version", version, "listen", cfg.Server.Listen, "extraction", cfg.Extraction.Model, "fallback", fallback, "decision", cfg.Decision.Model)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

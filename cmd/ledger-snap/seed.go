@@ -31,12 +31,7 @@ var testAssets = []qianji.AssetSpec{
 // runSeedAssets creates the test assets that do not exist yet.
 func runSeedAssets(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("seed-assets", flag.ExitOnError)
-	cfgPath := fs.String("config", "config.toml", "配置文件")
 	_ = fs.Parse(args)
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
-		return err
-	}
 	account, err := config.Secret("QIANJI_TEST_ACCOUNT")
 	if err != nil {
 		return err
@@ -45,7 +40,7 @@ func runSeedAssets(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	c := newQianji(cfg)
+	c := newQianji()
 	s, err := c.Login(ctx, account, digest, randomDevice())
 	if err != nil {
 		return err

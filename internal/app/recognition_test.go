@@ -41,7 +41,7 @@ func (m matchingStub) Decide(_ context.Context, req openrouter.DecisionsRequest)
 func setupRecognition(t *testing.T) (*Service, []byte, *fakeQianji) {
 	s, _, fake := newTestService(t)
 	s.Config.Server.DataDir = t.TempDir()
-	s.Config.Extraction = config.Extraction{Model: "test", MaxTokens: 1000, ImageMaxSide: 1568, JPEGQuality: 85}
+	s.Config.Extraction = config.Extraction{Model: "test"}
 	s.Config.Recognize.ConfirmUncertain = true
 	s.Config.Recognize.StaleScreenshot.Duration = 24 * time.Hour
 	s.Config.Decision.Thresholds = config.Thresholds{Category: .4, Asset: .4}

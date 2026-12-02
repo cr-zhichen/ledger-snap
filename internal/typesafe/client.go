@@ -79,7 +79,12 @@ func (c *Client) Decide(ctx context.Context, req openrouter.DecisionsRequest) (*
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("TypeSafe HTTP %d: %s", resp.StatusCode, snippet(raw))
+		return nil, &openrouter.HTTPError{
+			Provider:   "TypeSafe",
+			StatusCode: resp.StatusCode,
+			Body:       snippet(raw),
+			RetryAfter: openrouter.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+		}
 	}
 	var out struct {
 		Model   string                       `json:"model"`

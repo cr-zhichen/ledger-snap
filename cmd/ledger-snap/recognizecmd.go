@@ -24,31 +24,37 @@ func (o *overrides) register(fs *flag.FlagSet) {
 func (o *overrides) apply(cfg *config.Config) {
 	if o.extractionModel != "" {
 		cfg.Extraction.Model = o.extractionModel
+		cfg.Extraction.Fallback.Enabled = false
 	}
 	if o.decisionModel != "" {
 		cfg.Decision.Model = o.decisionModel
 	}
 }
 
+const (
+	openRouterAppName         = "ledger-snap"
+	typeSafeInputPricePerMTok = 0.042
+)
+
 func newRecognizer(cfg *config.Config) (*recognize.Recognizer, error) {
-	key, err := config.Secret(cfg.OpenRouter.APIKeyEnv)
+	key, err := config.Secret(config.EnvOpenRouter)
 	if err != nil {
 		return nil, err
 	}
-	router := openrouter.New(cfg.OpenRouter.BaseURL, key, cfg.OpenRouter.AppName, cfg.OpenRouter.Timeout.Duration)
+	router := openrouter.New(cfg.OpenRouter.BaseURL, key, openRouterAppName, cfg.OpenRouter.Timeout.Duration)
 	var decider recognize.Decider = router
-	if cfg.Decision.Provider == "typesafe" {
-		tsKey, err := config.Secret(cfg.TypeSafe.APIKeyEnv)
+	if cfg.Decision.Backend == "typesafe" {
+		tsKey, err := config.Secret(config.EnvTypeSafe)
 		if err != nil {
 			return nil, err
 		}
-		decider = typesafe.New(cfg.TypeSafe.BaseURL, tsKey, cfg.TypeSafe.InputPricePerMTok, cfg.TypeSafe.Timeout.Duration)
+		decider = typesafe.New(cfg.TypeSafe.BaseURL, tsKey, typeSafeInputPricePerMTok, cfg.TypeSafe.Timeout.Duration)
 	}
 	return &recognize.Recognizer{Config: cfg, Decider: decider, Router: router}, nil
 }
 
 // testCatalog logs in with the test account and loads its catalog.
-func testCatalog(ctx context.Context, cfg *config.Config) (qianji.Catalog, error) {
+func testCatalog(ctx context.Context) (qianji.Catalog, error) {
 	account, err := config.Secret("QIANJI_TEST_ACCOUNT")
 	if err != nil {
 		return qianji.Catalog{}, err
@@ -57,7 +63,7 @@ func testCatalog(ctx context.Context, cfg *config.Config) (qianji.Catalog, error
 	if err != nil {
 		return qianji.Catalog{}, err
 	}
-	c := newQianji(cfg)
+	c := newQianji()
 	s, err := c.Login(ctx, account, digest, randomDevice())
 	if err != nil {
 		return qianji.Catalog{}, err
@@ -100,7 +106,7 @@ func runRecognize(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	catalog, err := testCatalog(ctx, cfg)
+	catalog, err := testCatalog(ctx)
 	if err != nil {
 		return err
 	}

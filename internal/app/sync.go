@@ -82,11 +82,15 @@ func (s *Service) runSyncs(uid string, b *billSync) {
 	}
 }
 
-// waitSync waits, up to qianji.sync_wait, for a sync that starts now, so the
+// waitSync waits, up to defaultSyncWait, for a sync that starts now, so the
 // cache has what was changed in the app until now.
 func (s *Service) waitSync(ctx context.Context, uid string) error {
 	run := s.startSync(uid, true)
-	timer := time.NewTimer(s.Config.Qianji.SyncWait.Duration)
+	wait := s.syncWait
+	if wait <= 0 {
+		wait = defaultSyncWait
+	}
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-run.done:

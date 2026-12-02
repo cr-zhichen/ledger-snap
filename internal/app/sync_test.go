@@ -155,8 +155,6 @@ func newTestService(t *testing.T) (*Service, *store.User, *fakeQianji) {
 	}
 	t.Cleanup(func() { db.Close() })
 	cfg := &config.Config{}
-	cfg.Qianji.SyncWait.Duration = 2 * time.Second
-	cfg.Qianji.CatalogTTL.Duration = time.Hour
 	cfg.Recognize.Timezone = "Asia/Shanghai"
 	cfg.Recognize.DedupWindow.Duration = 5 * time.Minute
 	now := time.Now().Unix()
@@ -246,7 +244,7 @@ func TestEditOfBillDeletedInApp(t *testing.T) {
 func TestEditGivesUpOnSlowSync(t *testing.T) {
 	s, u, f := newTestService(t)
 	rec := written(t, s, u, lunch())
-	s.Config.Qianji.SyncWait.Duration = 50 * time.Millisecond
+	s.syncWait = 50 * time.Millisecond
 	f.onPull = func(int) { time.Sleep(300 * time.Millisecond) }
 	writes, _ := f.counts()
 

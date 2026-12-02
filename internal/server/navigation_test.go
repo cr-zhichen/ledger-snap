@@ -45,7 +45,6 @@ func navigationServer(t *testing.T) (*Server, *store.User, func(string, string) 
 		t.Fatal(err)
 	}
 	cfg := &config.Config{}
-	cfg.Qianji.CatalogTTL.Duration = time.Hour
 	cfg.Recognize.Timezone = "Asia/Shanghai"
 	s := &Server{App: &app.Service{Store: db, Config: cfg}}
 	post := func(path, value string) *Step {

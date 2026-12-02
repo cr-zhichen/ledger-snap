@@ -72,7 +72,7 @@ func runEval(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	catalog, err := testCatalog(ctx, cfg)
+	catalog, err := testCatalog(ctx)
 	if err != nil {
 		return err
 	}

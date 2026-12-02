@@ -39,7 +39,7 @@ func runSyncBills(ctx context.Context, args []string) error {
 		return err
 	}
 	defer db.Close()
-	svc := &app.Service{Config: cfg, Store: db, Qianji: newQianji(cfg), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	svc := &app.Service{Config: cfg, Store: db, Qianji: newQianji(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	users, err := db.Users(ctx)
 	if err != nil {
 		return err

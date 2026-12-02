@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"ledger-snap/internal/openrouter"
 	"ledger-snap/internal/qianji"
 )
 
@@ -43,11 +44,15 @@ kind 使用 expense/income/transfer/credit，退款用 income。amount 是实际
 date 输出 YYYY-MM-DD，clock 输出 HH:MM:SS；只改日期时 clock 为 null，只改时分时 date 为 null。category 放用户指定的分类名称。
 payment/target_payment 放用户说的付款/转入账户名称，明确不关联账户时填空字符串。只输出 JSON。`, Describe(d, catalog, r.Config.Location()), now.In(r.Config.Location()).Format(time.RFC3339), text)
 	var changes correctionFields
-	response, err := r.Router.ChatJSON(ctx, extractionRequest(r.Config.Extraction, "correction", correctionSchema(), prompt, nil), &changes)
+	err := r.extractWithFallback(ctx, "correction", "correction", correctionSchema(), prompt, nil, trace, func(req openrouter.ChatRequest) error {
+		changes = correctionFields{}
+		response, err := r.Router.ChatJSON(ctx, req, &changes)
+		if response != nil {
+			trace.Cost += response.Usage.Cost
+		}
+		return err
+	})
 	trace.ExtractionMs = time.Since(start).Milliseconds()
-	if response != nil {
-		trace.Cost += response.Usage.Cost
-	}
 	if err != nil {
 		return nil, trace, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -38,6 +39,8 @@ type Recognizer struct {
 	Config  *config.Config
 	Decider Decider
 	Router  ChatClient
+	Log     *slog.Logger
+	sleep   func(context.Context, time.Duration) error
 }
 type Input struct {
 	Image      []byte
@@ -51,32 +54,31 @@ func (r *Recognizer) Recognize(ctx context.Context, in Input) ([]*Draft, *Trace,
 	start := time.Now()
 	trace := &Trace{ExtractionModel: r.Config.Extraction.Model}
 	defer func() { trace.TotalMs = time.Since(start).Milliseconds() }()
-	cfg := r.Config.Extraction
-	image, err := imgutil.Fit(in.Image, cfg.ImageMaxSide, cfg.ImageMinSide, cfg.JPEGQuality)
+	image, err := imgutil.Fit(in.Image, imageMaxSide, imageMinSide, jpegQuality)
 	if err != nil {
 		return nil, trace, err
 	}
 	var extracted Extraction
-	req := extractionRequest(cfg, "transactions", extractionSchema, extractionInstructions, image)
 	begin := time.Now()
-	// A reply without the transaction list is a sampling slip; one more try
-	// usually gets it.
-	for attempt := 0; attempt < 2 && extracted.Transactions == nil; attempt++ {
+	err = r.extractWithFallback(ctx, "extraction", "transactions", extractionSchema, extractionInstructions, image, trace, func(req openrouter.ChatRequest) error {
 		extracted = Extraction{}
 		response, err := r.Router.ChatJSON(ctx, req, &extracted)
 		if response != nil {
 			trace.Cost += response.Usage.Cost
 		}
 		if err != nil {
-			trace.ExtractionMs = time.Since(begin).Milliseconds()
-			return nil, trace, err
+			return err
 		}
-	}
+		if extracted.Transactions == nil {
+			return fmt.Errorf("没有收到交易列表，请重新识别")
+		}
+		return nil
+	})
 	trace.ExtractionMs = time.Since(begin).Milliseconds()
-	trace.Extraction = &extracted
-	if extracted.Transactions == nil {
-		return nil, trace, fmt.Errorf("没有收到交易列表，请重新识别")
+	if err != nil {
+		return nil, trace, err
 	}
+	trace.Extraction = &extracted
 	drafts := make([]*Draft, 0, len(extracted.Transactions))
 	for _, f := range extracted.Transactions {
 		d, err := r.draft(f, in.UploadTime)
@@ -174,15 +176,28 @@ func (r *Recognizer) Match(ctx context.Context, drafts []*Draft, in Input, trace
 	if h := r.historyText(past, in.Catalog); h != "" {
 		state = append(state, h)
 	}
-	trace.DecisionModel = r.Config.Decision.Provider + ":" + r.Config.Decision.Model
+	trace.DecisionModel = r.Config.Decision.Backend + ":" + r.Config.Decision.Model
 	start := time.Now()
-	resp, err := r.Decider.Decide(ctx, openrouter.DecisionsRequest{Model: r.Config.Decision.Model, State: state, Questions: questions})
+	var resp *openrouter.DecisionsResponse
+	err := r.retry(ctx, "decision", trace.DecisionModel, func() error {
+		res, err := r.Decider.Decide(ctx, openrouter.DecisionsRequest{Model: r.Config.Decision.Model, State: state, Questions: questions})
+		if res != nil {
+			trace.Cost += res.Usage.Cost
+		}
+		if err != nil {
+			return err
+		}
+		if err := validateDecision(res, questions, categories, assets); err != nil {
+			return err
+		}
+		resp = res
+		return nil
+	})
 	trace.DecisionMs += time.Since(start).Milliseconds()
 	if err != nil {
 		return err
 	}
 	trace.Decision = resp
-	trace.Cost += resp.Usage.Cost
 	for i, d := range drafts {
 		if d.Status != "ok" {
 			continue
@@ -193,13 +208,7 @@ func (r *Recognizer) Match(ctx context.Context, drafts []*Draft, in Input, trace
 			if _, asked := questions[q]; !asked {
 				continue
 			}
-			answer, ok := resp.Answers[q]
-			if !ok {
-				return fmt.Errorf("账户或分类匹配不完整，请重新识别")
-			}
-			if _, valid := questions[q].Criteria.(map[string]any)[answer.Choice]; !valid {
-				return fmt.Errorf("返回了不可选的账户或分类，请重新识别")
-			}
+			answer := resp.Answers[q]
 			id := assets[answer.Choice]
 			threshold := r.Config.Decision.Thresholds.Asset
 			if field == "category" {
@@ -210,9 +219,6 @@ func (r *Recognizer) Match(ctx context.Context, drafts []*Draft, in Input, trace
 				d.AssetID = id
 			} else {
 				d.TargetID = id
-			}
-			if answer.Choice != "none" && id == "" {
-				return fmt.Errorf("返回了不存在的账户或分类，请重新识别")
 			}
 			if answer.Prob() < threshold || field == "category" && id == "" {
 				d.mark(field)
@@ -241,6 +247,29 @@ func (r *Recognizer) Match(ctx context.Context, drafts []*Draft, in Input, trace
 			d.mark("category")
 		}
 		finishCurrency(d, in.Catalog)
+	}
+	return nil
+}
+
+func validateDecision(resp *openrouter.DecisionsResponse, questions map[string]openrouter.Question, categories, assets map[string]string) error {
+	for q, question := range questions {
+		answer, ok := resp.Answers[q]
+		if !ok {
+			return fmt.Errorf("账户或分类匹配不完整，请重新识别")
+		}
+		if _, valid := question.Criteria.(map[string]any)[answer.Choice]; !valid {
+			return fmt.Errorf("返回了不可选的账户或分类，请重新识别")
+		}
+		if answer.Choice == "none" {
+			continue
+		}
+		id := assets[answer.Choice]
+		if strings.HasSuffix(q, "_category") {
+			id = categories[answer.Choice]
+		}
+		if id == "" {
+			return fmt.Errorf("返回了不存在的账户或分类，请重新识别")
+		}
 	}
 	return nil
 }
