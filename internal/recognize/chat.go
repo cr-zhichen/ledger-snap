@@ -24,13 +24,13 @@ func extractionRequest(m config.ExtractionModel, name string, schema map[string]
 	if image != nil {
 		content = append(content, openrouter.ImagePart(image))
 	}
-	temp := 0.0
+	// Omit temperature: models such as Claude Haiku 5.5 do not advertise it in
+	// OpenRouter supported_parameters, which causes require_parameters=true to 404.
 	req := openrouter.ChatRequest{
-		Model:       m.Model,
-		Messages:    []openrouter.Message{{Role: "user", Content: content}},
-		MaxTokens:   extractionMaxTokens,
-		Temperature: &temp,
-		Provider:    openrouter.Routing(m.Route, !m.SchemaInPrompt),
+		Model:     m.Model,
+		Messages:  []openrouter.Message{{Role: "user", Content: content}},
+		MaxTokens: extractionMaxTokens,
+		Provider:  openrouter.Routing(m.Route, !m.SchemaInPrompt),
 	}
 	if !m.SchemaInPrompt {
 		req.ResponseFormat = openrouter.JSONSchemaFormat(name, schema)
